@@ -4,13 +4,19 @@ DATA_DIR = data
 
 dir_guard=@mkdir -p $(@D)
 
+HF_TEST_REPO = hf-internal-testing/tokenizers-test-data
+# Fetch fixtures through the huggingface_hub CLI: it handles auth (HF_TOKEN),
+# retry/backoff on rate limits, and caching for us. CI overrides HF with
+# `uvx --from huggingface_hub hf` to avoid a separate install step.
+HF ?= hf
+
 # Format source code automatically
 style:
-	npm run lint
+	npm run format
 
 # Check the source code is formatted correctly
 check-style:
-	npm run lint-check
+	npm run lint
 
 TESTS_RESOURCES = $(DATA_DIR)/small.txt $(DATA_DIR)/roberta.json $(DATA_DIR)/tokenizer-wiki.json $(DATA_DIR)/bert-wiki.json
 
@@ -18,21 +24,10 @@ TESTS_RESOURCES = $(DATA_DIR)/small.txt $(DATA_DIR)/roberta.json $(DATA_DIR)/tok
 test: $(TESTS_RESOURCES)
 	npm run test
 
-$(DATA_DIR)/big.txt :
-	$(dir_guard)
-	wget https://norvig.com/big.txt -O $@
-
+# small.txt is derived locally; everything else is fetched from the Hub by name.
 $(DATA_DIR)/small.txt : $(DATA_DIR)/big.txt
 	head -100 $(DATA_DIR)/big.txt > $@
 
-$(DATA_DIR)/roberta.json :
+$(DATA_DIR)/% :
 	$(dir_guard)
-	wget https://huggingface.co/roberta-large/raw/main/tokenizer.json -O $@
-
-$(DATA_DIR)/tokenizer-wiki.json :
-	$(dir_guard)
-	wget https://s3.amazonaws.com/models.huggingface.co/bert/anthony/doc-quicktour/tokenizer.json -O $@
-
-$(DATA_DIR)/bert-wiki.json :
-	$(dir_guard)
-	wget https://s3.amazonaws.com/models.huggingface.co/bert/anthony/doc-pipeline/tokenizer.json -O $@
+	$(HF) download $(HF_TEST_REPO) $* --repo-type dataset --local-dir $(DATA_DIR)

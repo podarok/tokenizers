@@ -41,7 +41,13 @@ impl PyNormalizedStringMut<'_> {
 ///
 /// This class is not supposed to be instantiated directly. Instead, any implementation of a
 /// Normalizer will return an instance of this class when instantiated.
-#[pyclass(dict, module = "tokenizers.normalizers", name = "Normalizer", subclass)]
+#[pyclass(
+    dict,
+    module = "tokenizers.normalizers",
+    name = "Normalizer",
+    subclass,
+    from_py_object
+)]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PyNormalizer {
@@ -135,7 +141,7 @@ impl PyNormalizer {
                 })?;
                 Ok(())
             }
-            Err(e) => Err(e),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -237,6 +243,14 @@ macro_rules! setter {
 ///
 ///     lowercase (:obj:`bool`, `optional`, defaults to :obj:`True`):
 ///         Whether to lowercase.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import BertNormalizer
+///     >>> normalizer = BertNormalizer(lowercase=True)
+///     >>> normalizer.normalize_str("Héllo WORLD")
+///     'hello world'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "BertNormalizer")]
 pub struct PyBertNormalizer {}
 #[pymethods]
@@ -299,58 +313,111 @@ impl PyBertNormalizer {
         handle_chinese_chars: bool,
         strip_accents: Option<bool>,
         lowercase: bool,
-    ) -> (Self, PyNormalizer) {
+    ) -> PyClassInitializer<Self> {
         let normalizer =
             BertNormalizer::new(clean_text, handle_chinese_chars, strip_accents, lowercase);
-        (PyBertNormalizer {}, normalizer.into())
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(normalizer))
+            .add_subclass(PyBertNormalizer {})
     }
 }
 
 /// NFD Unicode Normalizer
+///
+/// Applies Unicode NFD (Canonical Decomposition) normalization. Decomposes characters into
+/// their canonical components. For example, accented characters like ``é`` (U+00E9) are
+/// decomposed into ``e`` (U+0065) + combining accent (U+0301).
+///
+/// This is often used as a first step before stripping accents with
+/// :class:`~tokenizers.normalizers.StripAccents`.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import NFD
+///     >>> normalizer = NFD()
+///     >>> normalizer.normalize_str("Héllo")
+///     'He\u0301llo'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "NFD")]
 pub struct PyNFD {}
 #[pymethods]
 impl PyNFD {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyNormalizer) {
-        (PyNFD {}, PyNormalizer::new(NFD.into()))
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::from(PyNormalizer::new(NFD.into())).add_subclass(PyNFD {})
     }
 }
 
 /// NFKD Unicode Normalizer
+///
+/// Applies Unicode NFKD (Compatibility Decomposition) normalization. Like NFD but also
+/// decomposes compatibility characters. For example, the ligature ``ﬁ`` (U+FB01) is
+/// decomposed into ``f`` + ``i``.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import NFKD
+///     >>> normalizer = NFKD()
+///     >>> normalizer.normalize_str("ﬁne")
+///     'fine'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "NFKD")]
 pub struct PyNFKD {}
 #[pymethods]
 impl PyNFKD {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyNormalizer) {
-        (PyNFKD {}, NFKD.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(NFKD)).add_subclass(PyNFKD {})
     }
 }
 
 /// NFC Unicode Normalizer
+///
+/// Applies Unicode NFC (Canonical Decomposition, followed by Canonical Composition)
+/// normalization. First decomposes characters, then recomposes them using canonical
+/// composition rules. This produces the canonical composed form.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import NFC
+///     >>> normalizer = NFC()
+///     >>> normalizer.normalize_str("e\u0301")  # 'e' + combining accent
+///     'é'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "NFC")]
 pub struct PyNFC {}
 #[pymethods]
 impl PyNFC {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyNormalizer) {
-        (PyNFC {}, NFC.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(NFC)).add_subclass(PyNFC {})
     }
 }
 
 /// NFKC Unicode Normalizer
+///
+/// Applies Unicode NFKC (Compatibility Decomposition, followed by Canonical Composition)
+/// normalization. Like NFC but also maps compatibility characters to their canonical
+/// equivalents. This is the normalization used by Python's :func:`str.casefold` and
+/// by many NLP pipelines.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import NFKC
+///     >>> normalizer = NFKC()
+///     >>> normalizer.normalize_str("ﬁne caf\u00e9")
+///     'fine café'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "NFKC")]
 pub struct PyNFKC {}
 #[pymethods]
 impl PyNFKC {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyNormalizer) {
-        (PyNFKC {}, NFKC.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(NFKC)).add_subclass(PyNFKC {})
     }
 }
 
@@ -360,6 +427,14 @@ impl PyNFKC {
 /// Args:
 ///     normalizers (:obj:`List[Normalizer]`):
 ///         A list of Normalizer to be run as a sequence
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import NFD, Lowercase, StripAccents, Sequence
+///     >>> normalizer = Sequence([NFD(), Lowercase(), StripAccents()])
+///     >>> normalizer.normalize_str("Héllo Wörld")
+///     'hello world'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "Sequence")]
 pub struct PySequence {}
 
@@ -367,7 +442,7 @@ pub struct PySequence {}
 impl PySequence {
     #[new]
     #[pyo3(signature = (normalizers), text_signature = "(self, normalizers)")]
-    fn new(normalizers: &Bound<'_, PyList>) -> PyResult<(Self, PyNormalizer)> {
+    fn new(normalizers: &Bound<'_, PyList>) -> PyResult<PyClassInitializer<Self>> {
         let mut sequence = Vec::with_capacity(normalizers.len());
         for n in normalizers.iter() {
             let normalizer: PyRef<PyNormalizer> = n.extract()?;
@@ -376,10 +451,12 @@ impl PySequence {
                 PyNormalizerTypeWrapper::Single(inner) => sequence.push(inner.clone()),
             }
         }
-        Ok((
-            PySequence {},
-            PyNormalizer::new(PyNormalizerTypeWrapper::Sequence(sequence)),
-        ))
+        Ok(
+            PyClassInitializer::from(PyNormalizer::new(PyNormalizerTypeWrapper::Sequence(
+                sequence,
+            )))
+            .add_subclass(PySequence {}),
+        )
     }
 
     fn __getnewargs__<'p>(&self, py: Python<'p>) -> PyResult<Bound<'p, PyTuple>> {
@@ -438,18 +515,49 @@ impl PySequence {
 }
 
 /// Lowercase Normalizer
+///
+/// Converts all text to lowercase using Unicode-aware lowercasing. This is equivalent
+/// to calling :meth:`str.lower` on the input.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import Lowercase
+///     >>> normalizer = Lowercase()
+///     >>> normalizer.normalize_str("Hello World")
+///     'hello world'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "Lowercase")]
 pub struct PyLowercase {}
 #[pymethods]
 impl PyLowercase {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyNormalizer) {
-        (PyLowercase {}, Lowercase.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(Lowercase))
+            .add_subclass(PyLowercase {})
     }
 }
 
 /// Strip normalizer
+///
+/// Removes leading and/or trailing whitespace from the input string.
+///
+/// Args:
+///     left (:obj:`bool`, defaults to :obj:`True`):
+///         Whether to strip leading (left) whitespace.
+///
+///     right (:obj:`bool`, defaults to :obj:`True`):
+///         Whether to strip trailing (right) whitespace.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import Strip
+///     >>> normalizer = Strip()
+///     >>> normalizer.normalize_str("  hello world  ")
+///     'hello world'
+///     >>> Strip(right=False).normalize_str("  hello  ")
+///     'hello  '
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "Strip")]
 pub struct PyStrip {}
 #[pymethods]
@@ -476,12 +584,30 @@ impl PyStrip {
 
     #[new]
     #[pyo3(signature = (left = true, right = true), text_signature = "(self, left=True, right=True)")]
-    fn new(left: bool, right: bool) -> (Self, PyNormalizer) {
-        (PyStrip {}, Strip::new(left, right).into())
+    fn new(left: bool, right: bool) -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(Strip::new(left, right)))
+            .add_subclass(PyStrip {})
     }
 }
 
 /// Prepend normalizer
+///
+/// Prepends a given string to the beginning of the input. This is typically used to
+/// add a meta-symbol such as ``▁`` (U+2581) at the start of each sequence, which is
+/// the convention used by SentencePiece-based models to indicate that a token appears
+/// at the start of a word.
+///
+/// Args:
+///     prepend (:obj:`str`, defaults to :obj:`"▁"`):
+///         The string to prepend to the input.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import Prepend
+///     >>> normalizer = Prepend("▁")
+///     >>> normalizer.normalize_str("hello")
+///     '▁hello'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "Prepend")]
 pub struct PyPrepend {}
 #[pymethods]
@@ -498,82 +624,160 @@ impl PyPrepend {
 
     #[new]
     #[pyo3(signature = (prepend="▁".to_string()), text_signature = "(self, prepend)")]
-    fn new(prepend: String) -> (Self, PyNormalizer) {
-        (PyPrepend {}, Prepend::new(prepend).into())
+    fn new(prepend: String) -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(Prepend::new(prepend)))
+            .add_subclass(PyPrepend {})
     }
 }
 
 /// Bytelevel Normalizer
+///
+/// Converts all bytes in the input to their Unicode representation using the GPT-2
+/// byte-to-unicode mapping. Every byte value (0–255) is mapped to a unique visible
+/// character so that any arbitrary binary input can be tokenized without needing a
+/// special unknown token.
+///
+/// This normalizer is used together with the
+/// :class:`~tokenizers.pre_tokenizers.ByteLevel` pre-tokenizer and
+/// :class:`~tokenizers.decoders.ByteLevel` decoder.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import ByteLevel
+///     >>> normalizer = ByteLevel()
+///     >>> normalizer.normalize_str("hello\nworld")
+///     'helloĊworld'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "ByteLevel")]
 pub struct PyByteLevel {}
 #[pymethods]
 impl PyByteLevel {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyNormalizer) {
-        (PyByteLevel {}, ByteLevel::new().into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(ByteLevel::new()))
+            .add_subclass(PyByteLevel {})
     }
 }
 
 /// StripAccents normalizer
+///
+/// Strips all accent marks (combining diacritical characters) from the input. This
+/// normalizer should typically be used after applying :class:`~tokenizers.normalizers.NFD`
+/// or :class:`~tokenizers.normalizers.NFKD` decomposition, which separates base
+/// characters from their combining accents.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import NFD, StripAccents, Sequence
+///     >>> normalizer = Sequence([NFD(), StripAccents()])
+///     >>> normalizer.normalize_str("café")
+///     'cafe'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "StripAccents")]
 pub struct PyStripAccents {}
 #[pymethods]
 impl PyStripAccents {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyNormalizer) {
-        (PyStripAccents {}, StripAccents.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(StripAccents))
+            .add_subclass(PyStripAccents {})
     }
 }
 
 /// Nmt normalizer
+///
+/// Normalizer used in the Google NMT pipeline. It handles various text cleaning tasks
+/// including removing control characters, normalizing whitespace, and replacing certain
+/// Unicode characters. This is equivalent to the normalization done in the original
+/// SentencePiece NMT preprocessing.
+///
+/// Example::
+///
+///     >>> from tokenizers.normalizers import Nmt
+///     >>> normalizer = Nmt()
+///     >>> normalizer.normalize_str("Hello\x00World")
+///     'Hello World'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "Nmt")]
 pub struct PyNmt {}
 #[pymethods]
 impl PyNmt {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyNormalizer) {
-        (PyNmt {}, Nmt.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(Nmt)).add_subclass(PyNmt {})
     }
 }
 
 /// Precompiled normalizer
-/// Don't use manually it is used for compatibility for SentencePiece.
+///
+/// A normalizer that uses a precompiled character map built from a SentencePiece model.
+/// This normalizer is automatically extracted from SentencePiece ``.model`` files and
+/// should not be constructed manually — it is used internally for full compatibility
+/// with SentencePiece-based tokenizers.
+///
+/// Args:
+///     precompiled_charsmap (:obj:`bytes`):
+///         The raw bytes of the precompiled character map, as found inside a
+///         SentencePiece ``.model`` file.
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "Precompiled")]
 pub struct PyPrecompiled {}
 #[pymethods]
 impl PyPrecompiled {
     #[new]
     #[pyo3(text_signature = "(self, precompiled_charsmap)")]
-    fn new(precompiled_charsmap: Vec<u8>) -> PyResult<(Self, PyNormalizer)> {
+    fn new(precompiled_charsmap: Vec<u8>) -> PyResult<PyClassInitializer<Self>> {
         // let precompiled_charsmap: Vec<u8> = FromPyObject::extract(py_precompiled_charsmap)?;
-        Ok((
-            PyPrecompiled {},
-            Precompiled::from(&precompiled_charsmap)
-                .map_err(|e| {
-                    exceptions::PyException::new_err(format!(
-                        "Error while attempting to build Precompiled normalizer: {e}"
-                    ))
-                })?
-                .into(),
+        Ok(PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(
+            Precompiled::from(&precompiled_charsmap).map_err(|e| {
+                exceptions::PyException::new_err(format!(
+                    "Error while attempting to build Precompiled normalizer: {e}"
+                ))
+            })?,
         ))
+        .add_subclass(PyPrecompiled {}))
     }
 }
 
 /// Replace normalizer
+///
+/// Replaces occurrences of a pattern in the input string with the given content.
+/// The pattern can be either a plain string or a regular expression wrapped in
+/// :class:`~tokenizers.Regex`.
+///
+/// Args:
+///     pattern (:obj:`str` or :class:`~tokenizers.Regex`):
+///         The pattern to search for. Use a plain string for literal replacement,
+///         or wrap a regex pattern in :class:`~tokenizers.Regex` for regex replacement.
+///
+///     content (:obj:`str`):
+///         The string to replace each match with.
+///
+/// Example::
+///
+///     >>> from tokenizers import Regex
+///     >>> from tokenizers.normalizers import Replace
+///     >>> # Replace a literal string
+///     >>> Replace(".", " ").normalize_str("hello.world")
+///     'hello world'
+///     >>> # Replace using a regex
+///     >>> Replace(Regex(r"\s+"), " ").normalize_str("hello   world")
+///     'hello world'
+///
 #[pyclass(extends=PyNormalizer, module = "tokenizers.normalizers", name = "Replace")]
 pub struct PyReplace {}
 #[pymethods]
 impl PyReplace {
     #[new]
     #[pyo3(text_signature = "(self, pattern, content)")]
-    fn new(pattern: PyPattern, content: String) -> PyResult<(Self, PyNormalizer)> {
-        Ok((
-            PyReplace {},
-            ToPyResult(Replace::new(pattern, content)).into_py()?.into(),
+    fn new(pattern: PyPattern, content: String) -> PyResult<PyClassInitializer<Self>> {
+        Ok(PyClassInitializer::<PyNormalizer>::from(PyNormalizer::from(
+            ToPyResult(Replace::new(pattern, content)).into_py()?,
         ))
+        .add_subclass(PyReplace {}))
     }
 
     #[getter]
@@ -764,24 +968,38 @@ impl Normalizer for PyNormalizerWrapper {
 }
 
 /// Normalizers Module
-#[pymodule]
-pub fn normalizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyNormalizer>()?;
-    m.add_class::<PyBertNormalizer>()?;
-    m.add_class::<PyNFD>()?;
-    m.add_class::<PyNFKD>()?;
-    m.add_class::<PyNFC>()?;
-    m.add_class::<PyNFKC>()?;
-    m.add_class::<PySequence>()?;
-    m.add_class::<PyLowercase>()?;
-    m.add_class::<PyStrip>()?;
-    m.add_class::<PyStripAccents>()?;
-    m.add_class::<PyPrepend>()?;
-    m.add_class::<PyByteLevel>()?;
-    m.add_class::<PyNmt>()?;
-    m.add_class::<PyPrecompiled>()?;
-    m.add_class::<PyReplace>()?;
-    Ok(())
+#[pymodule(gil_used = false)]
+pub mod normalizers {
+    #[pymodule_export]
+    pub use super::PyBertNormalizer;
+    #[pymodule_export]
+    pub use super::PyByteLevel;
+    #[pymodule_export]
+    pub use super::PyLowercase;
+    #[pymodule_export]
+    pub use super::PyNFC;
+    #[pymodule_export]
+    pub use super::PyNFD;
+    #[pymodule_export]
+    pub use super::PyNFKC;
+    #[pymodule_export]
+    pub use super::PyNFKD;
+    #[pymodule_export]
+    pub use super::PyNmt;
+    #[pymodule_export]
+    pub use super::PyNormalizer;
+    #[pymodule_export]
+    pub use super::PyPrecompiled;
+    #[pymodule_export]
+    pub use super::PyPrepend;
+    #[pymodule_export]
+    pub use super::PyReplace;
+    #[pymodule_export]
+    pub use super::PySequence;
+    #[pymodule_export]
+    pub use super::PyStrip;
+    #[pymodule_export]
+    pub use super::PyStripAccents;
 }
 
 #[cfg(test)]

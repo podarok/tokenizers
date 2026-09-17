@@ -10,105 +10,84 @@ on:
     paths-ignore:
       - bindings/node/**
 
+permissions: {}
+
 jobs:
   build_win_32:
+    permissions:
+      contents: read
     name: Check it builds for Windows 32-bit
     runs-on: windows-latest
     strategy:
       matrix:
-        python: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        # The cdylib is built with `abi3-py310`, so a single binary covers
+        # 3.10–3.14. Free-threaded 3.14t is the only interpreter that needs
+        # its own build (no abi3 / limited API).
+        python: ["3.14", "3.14t"]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
         with:
-          toolchain: stable-i686-pc-windows-msvc
-          override: true
-
-      - name: Override toolchain
-        shell: bash
-        working-directory: ./bindings/python
-        run: echo "stable-i686-pc-windows-msvc" > rust-toolchain
-
+          targets: i686-pc-windows-msvc
 
       - name: Install Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: ${{ matrix.python }}
           architecture: x86
 
       - name: Build
-        uses: actions-rs/cargo@v1
-        with:
-          command: build
-          args: --manifest-path ./bindings/python/Cargo.toml
+        run: cargo build --target i686-pc-windows-msvc --manifest-path ./bindings/python/Cargo.toml
 
 
   build_and_test:
+    permissions:
+      contents: read
     name: Check everything builds & tests
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
+        python: ["3.14", "3.14t"]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         
 
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
         with:
-          toolchain: stable
           components: rustfmt, clippy
 
-      - name: Install audit
-        uses: actions-rs/cargo@v1
+      - name: Cache cargo registry / git / target
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4  # v2.9.1
         with:
-          command: install
-          args: cargo-audit
+          workspaces: bindings/python
+          # Skip caching ~/.cargo/bin — earlier runs left a stale
+          # rustup-init binary masquerading as `cargo`, breaking clippy
+          # on macOS. The cargo toolchain is reinstalled by dtolnay/
+          # rust-toolchain each run anyway, so caching it adds risk
+          # without speedup.
+          cache-bin: false
 
       - name: Install Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
-          python-version: 3.13
+          python-version: ${{ matrix.python }}
           architecture: "x64"
 
-
-      - name: Cache Cargo Registry
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-
-          # - name: Cache Cargo Build Target
-          #   uses: actions/cache@v1
-          #   with:
-          #     path: ./bindings/python/target
-          #     key: ${{ runner.os }}-cargo-python-build-${{ hashFiles('**/Cargo.lock') }}
-
+      # RustFmt is gated to a canonical combo (formatting is OS-invariant);
+      # Clippy and Audit run on every matrix cell so platform-specific
+      # cfg gates and target-specific lints get coverage.
       - name: Lint with RustFmt
-        uses: actions-rs/cargo@v1
-        with:
-          toolchain: stable
-          command: fmt
-          args: --manifest-path ./bindings/python/Cargo.toml -- --check
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: cargo fmt --manifest-path ./bindings/python/Cargo.toml -- --check
 
       - name: Lint with Clippy
-        uses: actions-rs/cargo@v1
-        with:
-          command: clippy
-          args: --manifest-path ./bindings/python/Cargo.toml --all-targets --all-features -- -D warnings
-
-      - name: Install cargo-audit
-        run: cargo install cargo-audit
-
-      - name: Run Audit
-        uses: actions-rs/cargo@v1
-        with:
-          command: audit
-          args: -D warnings -f ./bindings/python/Cargo.lock  --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2025-0014 --ignore RUSTSEC-2025-0119 --ignore RUSTSEC-2024-0436
+        run: cargo clippy --manifest-path ./bindings/python/Cargo.toml --all-targets --all-features -- -D warnings
 
       - name: Install
         working-directory: ./bindings/python
@@ -116,23 +95,85 @@ jobs:
           python -m venv .env
           source .env/bin/activate
           pip install -U pip
-          pip install pytest requests setuptools_rust numpy pyarrow datasets ty
-          pip install -e .[dev]
+          pip install pytest pytest-asyncio huggingface_hub setuptools_rust numpy pyarrow datasets ruff ty maturin
+          # Build via maturin so we can drop the abi3 cargo feature on
+          # free-threaded Python (3.14t can't load abi3 extensions).
+          # `pip install -e .` would build through maturin's PEP 660 path
+          # which keeps abi3 enabled regardless of the interpreter.
+          # `parity-aware-bpe` must be re-listed explicitly on the 3.14t
+          # branch — `--no-default-features` strips it otherwise, and the
+          # Python shim unconditionally imports `ParityBpeTrainer`.
+          if python -c 'import sys; sys.exit(0 if sys._is_gil_enabled() else 1)' 2>/dev/null; then
+            maturin develop --release
+          else
+            maturin develop --release --no-default-features --features ext-module,parity-aware-bpe
+          fi
+
+
+      # Test fixtures are immutable — cache them (plus the huggingface_hub /
+      # datasets cache used by the test suite at runtime) so CI doesn't
+      # re-download from the Hub (and get rate-limited) on every run.
+      - name: Cache HF test data
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            bindings/python/data
+            bindings/python/tests/data
+            ~/.cache/huggingface
+          key: hf-test-data-${{ runner.os }}-${{ hashFiles('bindings/python/Makefile', 'bindings/python/tests/utils.py') }}
+          restore-keys: hf-test-data-${{ runner.os }}-
+
+      - name: Run tests
+        working-directory: ./bindings/python
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          source .env/bin/activate
+          # `make test` also runs `cargo test --no-default-features` which
+          # links libpython via pyo3's `auto-initialize`. On free-threaded
+          # Python the macOS runner doesn't ship libpython3.14t in the
+          # framework path, so on 3.14t we run only the python half.
+          if python -c 'import sys; sys.exit(0 if sys._is_gil_enabled() else 1)' 2>/dev/null; then
+            make test
+          else
+            make test-py
+          fi
 
       - name: Check style
+        # `make check-style` runs the stub-gen tool, which always builds
+        # the cdylib with the default cargo features (abi3 on) and then
+        # imports it for introspection. abi3 extensions can't load under
+        # free-threaded Python, so the import fails on 3.14t. Style checks
+        # are matrix-invariant anyway — gate to a single canonical combo.
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
         working-directory: ./bindings/python
         run: |
           source .env/bin/activate
           make check-style
 
-      - name: Type check
-        working-directory: ./bindings/python
-        run: |
-          source .env/bin/activate
-          ty check py_src tests
 
-      - name: Run tests
-        working-directory: ./bindings/python
-        run: |
-          source .env/bin/activate
-          make test
+  audit:
+    permissions:
+      contents: read
+    name: Audit dependencies
+    # Runs independently of the build/test matrix so an advisory database hit
+    # (which is OS- and interpreter-invariant) doesn't fail the build.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@fa23953489c080190314742a9b907f8e97c6767c  # v2.87.10
+        with:
+          tool: cargo-audit
+
+      # Cargo.lock is gitignored, so generate it (dependency resolution only, no compilation)
+      - name: Generate Cargo.lock
+        run: cargo generate-lockfile --manifest-path ./bindings/python/Cargo.toml
+
+      - name: Run Audit
+        run: cargo audit -D warnings -f ./bindings/python/Cargo.lock --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2025-0119

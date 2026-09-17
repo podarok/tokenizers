@@ -34,7 +34,8 @@ use super::utils::*;
     dict,
     module = "tokenizers.pre_tokenizers",
     name = "PreTokenizer",
-    subclass
+    subclass,
+    from_py_object
 )]
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -142,7 +143,7 @@ impl PyPreTokenizer {
                 self.pretok = unpickled;
                 Ok(())
             }
-            Err(e) => Err(e),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -253,6 +254,14 @@ macro_rules! setter {
 ///     use_regex (:obj:`bool`, `optional`, defaults to :obj:`True`):
 ///         Set this to :obj:`False` to prevent this `pre_tokenizer` from using
 ///         the GPT2 specific regexp for spliting on whitespace.
+///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import ByteLevel
+///     >>> pre_tokenizer = ByteLevel()
+///     >>> pre_tokenizer.pre_tokenize_str("Hello my friend, how is it going?")
+///     [('ĠHello', (0, 5)), ('Ġmy', (5, 8)), ('Ġfriend,', (8, 15)), ('Ġhow', (15, 19)), ('Ġis', (19, 22)), ('Ġit', (22, 25)), ('Ġgoing?', (25, 32))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "ByteLevel")]
 pub struct PyByteLevel {}
 #[pymethods]
@@ -297,15 +306,14 @@ impl PyByteLevel {
         trim_offsets: bool,
         use_regex: bool,
         _kwargs: Option<&Bound<'_, PyDict>>,
-    ) -> (Self, PyPreTokenizer) {
-        (
-            PyByteLevel {},
+    ) -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(
             ByteLevel::default()
                 .add_prefix_space(add_prefix_space)
                 .trim_offsets(trim_offsets)
-                .use_regex(use_regex)
-                .into(),
-        )
+                .use_regex(use_regex),
+        ))
+        .add_subclass(PyByteLevel {})
     }
 
     /// Returns the alphabet used by this PreTokenizer.
@@ -326,54 +334,49 @@ impl PyByteLevel {
     }
 }
 
-/// This pre-tokenizer splits on word boundaries according to the `\w+|[^\w\s]+`
+/// This pre-tokenizer splits on word boundaries according to the ``\w+|[^\w\s]+``
 /// regex pattern. It splits on word characters or characters that aren't words or
 /// whitespaces (punctuation such as hyphens, apostrophes, commas, etc.).
 ///
-/// Example:
-///     Use the `Whitespace` function as shown below::
+/// Example::
 ///
-///         ```python
-///         from tokenizers.pre_tokenizers import Whitespace
+///     >>> from tokenizers.pre_tokenizers import Whitespace
+///     >>> pre_tokenizer = Whitespace()
+///     >>> pre_tokenizer.pre_tokenize_str("Hello, world! Let's tokenize.")
+///     [('Hello', (0, 5)), (',', (5, 6)), ('world', (7, 12)), ('!', (12, 13)), ('Let', (14, 17)), ("'", (17, 18)), ('s', (18, 19)), ('tokenize', (20, 28)), ('.', (28, 29))]
 ///
-///         pre_tokenizer = Whitespace()
-///         text = "Hello, world! Let's try the Whitespace pre-tokenizer."
-///         pre_tokenizer.pre_tokenize_str(text)
-///         [('Hello', (0, 5)),
-///          (',', (5, 6)),
-///          ('world', (7, 12)),
-///          ('!', (12, 13)),
-///          ('Let', (14, 17)),
-///          ("'", (17, 18)),
-///          ('s', (18, 19)),
-///          ('try', (20, 23)),
-///          ('the', (24, 27)),
-///          ('Whitespace', (28, 38)),
-///          ('pre', (39, 42)),
-///          ('-', (42, 43)),
-///          ('tokenizer', (43, 52)),
-///          ('.', (52, 53))]
-///         ```
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "Whitespace")]
 pub struct PyWhitespace {}
 #[pymethods]
 impl PyWhitespace {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyPreTokenizer) {
-        (PyWhitespace {}, Whitespace {}.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(Whitespace {}))
+            .add_subclass(PyWhitespace {})
     }
 }
 
-/// This pre-tokenizer simply splits on the whitespace. Works like `.split()`
+/// This pre-tokenizer simply splits on whitespace. Works like :meth:`str.split` with no
+/// arguments — it splits on any whitespace and discards the whitespace tokens. Unlike
+/// :class:`~tokenizers.pre_tokenizers.Whitespace`, it does not split on punctuation.
+///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import WhitespaceSplit
+///     >>> pre_tokenizer = WhitespaceSplit()
+///     >>> pre_tokenizer.pre_tokenize_str("Hello, world! How are you?")
+///     [('Hello,', (0, 6)), ('world!', (7, 13)), ('How', (14, 17)), ('are', (18, 21)), ('you?', (22, 26))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "WhitespaceSplit")]
 pub struct PyWhitespaceSplit {}
 #[pymethods]
 impl PyWhitespaceSplit {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyPreTokenizer) {
-        (PyWhitespaceSplit {}, WhitespaceSplit.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(WhitespaceSplit))
+            .add_subclass(PyWhitespaceSplit {})
     }
 }
 
@@ -397,6 +400,19 @@ impl PyWhitespaceSplit {
 ///
 ///     invert (:obj:`bool`, `optional`, defaults to :obj:`False`):
 ///         Whether to invert the pattern.
+///
+/// Example::
+///
+///     >>> from tokenizers import Regex
+///     >>> from tokenizers.pre_tokenizers import Split
+///     >>> # Split on commas, removing them
+///     >>> pre_tokenizer = Split(",", behavior="removed")
+///     >>> pre_tokenizer.pre_tokenize_str("one,two,three")
+///     [('one', (0, 3)), ('two', (4, 7)), ('three', (8, 13))]
+///     >>> # Split using a regex, keeping the delimiter isolated
+///     >>> Split(Regex(r"\s+"), behavior="isolated").pre_tokenize_str("hello   world")
+///     [('hello', (0, 5)), ('   ', (5, 8)), ('world', (8, 13))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "Split")]
 pub struct PySplit {}
 #[pymethods]
@@ -407,13 +423,13 @@ impl PySplit {
         pattern: PyPattern,
         behavior: PySplitDelimiterBehavior,
         invert: bool,
-    ) -> PyResult<(Self, PyPreTokenizer)> {
-        Ok((
-            PySplit {},
-            ToPyResult(Split::new(pattern, behavior.into(), invert))
-                .into_py()?
-                .into(),
-        ))
+    ) -> PyResult<PyClassInitializer<Self>> {
+        Ok(
+            PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(
+                ToPyResult(Split::new(pattern, behavior.into(), invert)).into_py()?,
+            ))
+            .add_subclass(PySplit {}),
+        )
     }
 
     fn __getnewargs__<'p>(&self, py: Python<'p>) -> PyResult<Bound<'p, PyTuple>> {
@@ -467,11 +483,21 @@ impl PySplit {
     }
 }
 
-/// This pre-tokenizer simply splits on the provided char. Works like `.split(delimiter)`
+/// This pre-tokenizer simply splits on the provided char. Works like :meth:`str.split`
+/// with a single-character delimiter.
 ///
 /// Args:
-///     delimiter: str:
-///         The delimiter char that will be used to split input
+///     delimiter (:obj:`str`):
+///         The single character that will be used to split the input. The delimiter
+///         is removed from the output.
+///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import CharDelimiterSplit
+///     >>> pre_tokenizer = CharDelimiterSplit("x")
+///     >>> pre_tokenizer.pre_tokenize_str("helloxthere")
+///     [('hello', (0, 5)), ('there', (6, 11))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "CharDelimiterSplit")]
 pub struct PyCharDelimiterSplit {}
 #[pymethods]
@@ -488,11 +514,13 @@ impl PyCharDelimiterSplit {
 
     #[new]
     #[pyo3(signature = (delimiter), text_signature = "(self, delimiter)")]
-    pub fn new(delimiter: char) -> PyResult<(Self, PyPreTokenizer)> {
-        Ok((
-            PyCharDelimiterSplit {},
-            CharDelimiterSplit::new(delimiter).into(),
-        ))
+    pub fn new(delimiter: char) -> PyResult<PyClassInitializer<Self>> {
+        Ok(
+            PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(
+                CharDelimiterSplit::new(delimiter),
+            ))
+            .add_subclass(PyCharDelimiterSplit {}),
+        )
     }
 
     fn __getnewargs__<'p>(&self, py: Python<'p>) -> PyResult<Bound<'p, PyTuple>> {
@@ -502,16 +530,26 @@ impl PyCharDelimiterSplit {
 
 /// BertPreTokenizer
 ///
-/// This pre-tokenizer splits tokens on spaces, and also on punctuation.
-/// Each occurrence of a punctuation character will be treated separately.
+/// This pre-tokenizer splits tokens on whitespace and punctuation. Each occurrence of
+/// a punctuation character will be treated as a separate token. This is the pre-tokenizer
+/// used by the original BERT model.
+///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import BertPreTokenizer
+///     >>> pre_tokenizer = BertPreTokenizer()
+///     >>> pre_tokenizer.pre_tokenize_str("Hello, I'm a single sentence!")
+///     [('Hello', (0, 5)), (',', (5, 6)), ('I', (7, 8)), ("'", (8, 9)), ('m', (9, 10)), ('a', (11, 12)), ('single', (13, 19)), ('sentence', (20, 28)), ('!', (28, 29))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "BertPreTokenizer")]
 pub struct PyBertPreTokenizer {}
 #[pymethods]
 impl PyBertPreTokenizer {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyPreTokenizer) {
-        (PyBertPreTokenizer {}, BertPreTokenizer.into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(BertPreTokenizer))
+            .add_subclass(PyBertPreTokenizer {})
     }
 }
 
@@ -522,14 +560,25 @@ impl PyBertPreTokenizer {
 ///         The behavior to use when splitting.
 ///         Choices: "removed", "isolated" (default), "merged_with_previous", "merged_with_next",
 ///         "contiguous"
+///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import Punctuation
+///     >>> pre_tokenizer = Punctuation()
+///     >>> pre_tokenizer.pre_tokenize_str("Hello, how are you?")
+///     [('Hello', (0, 5)), (',', (5, 6)), ('how', (7, 10)), ('are', (11, 14)), ('you', (15, 18)), ('?', (18, 19))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "Punctuation")]
 pub struct PyPunctuation {}
 #[pymethods]
 impl PyPunctuation {
     #[new]
     #[pyo3( signature = (behavior = PySplitDelimiterBehavior(SplitDelimiterBehavior::Isolated)), text_signature = "(self, behavior=\"isolated\")")]
-    fn new(behavior: PySplitDelimiterBehavior) -> (Self, PyPreTokenizer) {
-        (PyPunctuation {}, Punctuation::new(behavior.into()).into())
+    fn new(behavior: PySplitDelimiterBehavior) -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(Punctuation::new(
+            behavior.into(),
+        )))
+        .add_subclass(PyPunctuation {})
     }
 
     #[getter]
@@ -559,14 +608,29 @@ impl PyPunctuation {
     }
 }
 
-/// This pre-tokenizer composes other pre_tokenizers and applies them in sequence
+/// This pre-tokenizer composes other pre-tokenizers and applies them in sequence.
+/// Each pre-tokenizer in the list is applied to the output of the previous one,
+/// allowing complex tokenization strategies to be built by chaining simpler components.
+///
+/// Args:
+///     pretokenizers (:obj:`List[PreTokenizer]`):
+///         A list of :class:`~tokenizers.pre_tokenizers.PreTokenizer` to be applied
+///         in sequence.
+///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import Punctuation, Whitespace, Sequence
+///     >>> pre_tokenizer = Sequence([Whitespace(), Punctuation()])
+///     >>> pre_tokenizer.pre_tokenize_str("Hello, world!")
+///     [('Hello', (0, 5)), (',', (5, 6)), ('world', (7, 12)), ('!', (12, 13))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "Sequence")]
 pub struct PySequence {}
 #[pymethods]
 impl PySequence {
     #[new]
     #[pyo3(text_signature = "(self, pretokenizers)")]
-    fn new(pre_tokenizers: &Bound<'_, PyList>) -> PyResult<(Self, PyPreTokenizer)> {
+    fn new(pre_tokenizers: &Bound<'_, PyList>) -> PyResult<PyClassInitializer<Self>> {
         let mut sequence = Vec::with_capacity(pre_tokenizers.len());
         for n in pre_tokenizers.iter() {
             let pretokenizer: PyRef<PyPreTokenizer> = n.extract()?;
@@ -577,10 +641,12 @@ impl PySequence {
                 PyPreTokenizerTypeWrapper::Single(inner) => sequence.push(inner.clone()),
             }
         }
-        Ok((
-            PySequence {},
-            PyPreTokenizer::new(PyPreTokenizerTypeWrapper::Sequence(sequence)),
-        ))
+        Ok(
+            PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::new(
+                PyPreTokenizerTypeWrapper::Sequence(sequence),
+            ))
+            .add_subclass(PySequence {}),
+        )
     }
 
     fn __getnewargs__<'p>(&self, py: Python<'p>) -> PyResult<Bound<'p, PyTuple>> {
@@ -663,6 +729,13 @@ pub(crate) fn from_string(string: String) -> Result<PrependScheme, PyErr> {
 ///         Choices: "always", "never", "first". First means the space is only added on the first
 ///         token (relevant when special tokens are used or other pre_tokenizer are used).
 ///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import Metaspace
+///     >>> pre_tokenizer = Metaspace()
+///     >>> pre_tokenizer.pre_tokenize_str("Hello my friend")
+///     [('▁Hello', (0, 5)), ('▁my', (6, 8)), ('▁friend', (9, 15))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "Metaspace")]
 pub struct PyMetaspace {}
 #[pymethods]
@@ -706,11 +779,14 @@ impl PyMetaspace {
         replacement: char,
         prepend_scheme: String,
         split: bool,
-    ) -> PyResult<(Self, PyPreTokenizer)> {
+    ) -> PyResult<PyClassInitializer<Self>> {
         // Create a new Metaspace instance
         let prepend_scheme = from_string(prepend_scheme)?;
         let new_instance: Metaspace = Metaspace::new(replacement, prepend_scheme, split);
-        Ok((PyMetaspace {}, new_instance.into()))
+        Ok(
+            PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(new_instance))
+                .add_subclass(PyMetaspace {}),
+        )
     }
 }
 
@@ -741,8 +817,11 @@ impl PyDigits {
 
     #[new]
     #[pyo3(signature = (individual_digits = false), text_signature = "(self, individual_digits=False)")]
-    fn new(individual_digits: bool) -> (Self, PyPreTokenizer) {
-        (PyDigits {}, Digits::new(individual_digits).into())
+    fn new(individual_digits: bool) -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(Digits::new(
+            individual_digits,
+        )))
+        .add_subclass(PyDigits {})
     }
 }
 
@@ -755,6 +834,14 @@ impl PyDigits {
 ///
 ///         Strings are split on the character level rather than the byte level to avoid
 ///         splitting unicode characters consisting of multiple bytes.
+///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import FixedLength
+///     >>> pre_tokenizer = FixedLength(length=3)
+///     >>> pre_tokenizer.pre_tokenize_str("Hello")
+///     [('Hel', (0, 3)), ('lo', (3, 5))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "FixedLength")]
 pub struct PyFixedLength {}
 #[pymethods]
@@ -771,23 +858,33 @@ impl PyFixedLength {
 
     #[new]
     #[pyo3(signature = (length = 5), text_signature = "(self, length=5)")]
-    fn new(length: usize) -> (Self, PyPreTokenizer) {
-        (PyFixedLength {}, FixedLength::new(length).into())
+    fn new(length: usize) -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(FixedLength::new(length)))
+            .add_subclass(PyFixedLength {})
     }
 }
 
-/// This pre-tokenizer splits on characters that belong to different language family
-/// It roughly follows https://github.com/google/sentencepiece/blob/master/data/Scripts.txt
-/// Actually Hiragana and Katakana are fused with Han, and 0x30FC is Han too.
-/// This mimicks SentencePiece Unigram implementation.
+/// This pre-tokenizer splits on characters that belong to different language families.
+/// It roughly follows the SentencePiece script boundaries, with Hiragana and Katakana
+/// fused into the Han script category. This mimics the SentencePiece Unigram
+/// implementation and is useful for multilingual models that need to handle CJK text.
+///
+/// Example::
+///
+///     >>> from tokenizers.pre_tokenizers import UnicodeScripts
+///     >>> pre_tokenizer = UnicodeScripts()
+///     >>> pre_tokenizer.pre_tokenize_str("どこ Where")
+///     [('どこ', (0, 2)), ('Where', (3, 8))]
+///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "UnicodeScripts")]
 pub struct PyUnicodeScripts {}
 #[pymethods]
 impl PyUnicodeScripts {
     #[new]
     #[pyo3(text_signature = "(self)")]
-    fn new() -> (Self, PyPreTokenizer) {
-        (PyUnicodeScripts {}, UnicodeScripts::new().into())
+    fn new() -> PyClassInitializer<Self> {
+        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(UnicodeScripts::new()))
+            .add_subclass(PyUnicodeScripts {})
     }
 }
 
@@ -953,22 +1050,34 @@ impl PreTokenizer for PyPreTokenizerWrapper {
 }
 
 /// PreTokenizers Module
-#[pymodule]
-pub fn pre_tokenizers(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyPreTokenizer>()?;
-    m.add_class::<PyByteLevel>()?;
-    m.add_class::<PyWhitespace>()?;
-    m.add_class::<PyWhitespaceSplit>()?;
-    m.add_class::<PySplit>()?;
-    m.add_class::<PyBertPreTokenizer>()?;
-    m.add_class::<PyMetaspace>()?;
-    m.add_class::<PyCharDelimiterSplit>()?;
-    m.add_class::<PyPunctuation>()?;
-    m.add_class::<PySequence>()?;
-    m.add_class::<PyDigits>()?;
-    m.add_class::<PyUnicodeScripts>()?;
-    m.add_class::<PyFixedLength>()?;
-    Ok(())
+#[pymodule(gil_used = false)]
+pub mod pre_tokenizers {
+    #[pymodule_export]
+    pub use super::PyBertPreTokenizer;
+    #[pymodule_export]
+    pub use super::PyByteLevel;
+    #[pymodule_export]
+    pub use super::PyCharDelimiterSplit;
+    #[pymodule_export]
+    pub use super::PyDigits;
+    #[pymodule_export]
+    pub use super::PyFixedLength;
+    #[pymodule_export]
+    pub use super::PyMetaspace;
+    #[pymodule_export]
+    pub use super::PyPreTokenizer;
+    #[pymodule_export]
+    pub use super::PyPunctuation;
+    #[pymodule_export]
+    pub use super::PySequence;
+    #[pymodule_export]
+    pub use super::PySplit;
+    #[pymodule_export]
+    pub use super::PyUnicodeScripts;
+    #[pymodule_export]
+    pub use super::PyWhitespace;
+    #[pymodule_export]
+    pub use super::PyWhitespaceSplit;
 }
 
 #[cfg(test)]

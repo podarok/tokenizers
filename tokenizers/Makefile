@@ -45,45 +45,12 @@ all-checks : lint test doc
 bench : $(BENCHMARK_RESOURCES)
 	cargo bench -- --verbose
 
-$(DATA_DIR)/gpt2-% :
-	$(dir_guard)
-	wget https://s3.amazonaws.com/models.huggingface.co/bert/gpt2-$* -O $@
+HF_TEST_REPO = hf-internal-testing/tokenizers-test-data
+# Fetch fixtures through the huggingface_hub CLI: it handles auth (HF_TOKEN),
+# retry/backoff on rate limits, and caching for us. CI overrides HF with
+# `uvx --from huggingface_hub hf` to avoid a separate install step.
+HF ?= hf
 
-$(DATA_DIR)/bert-% :
+$(DATA_DIR)/% :
 	$(dir_guard)
-	wget https://s3.amazonaws.com/models.huggingface.co/bert/bert-$* -O $@
-
-$(DATA_DIR)/unigram% :
-	$(dir_guard)
-	wget https://huggingface.co/Narsil/small/raw/main/unigram$* -O $@
-
-$(DATA_DIR)/albert-base-v1-tokenizer.json :
-	$(dir_guard)
-	wget https://s3.amazonaws.com/models.huggingface.co/bert/albert-base-v1-tokenizer.json -O $@
-
-$(DATA_DIR)/tokenizer-llama3.json :
-	$(dir_guard)
-	wget https://huggingface.co/Narsil/llama-tokenizer/resolve/main/tokenizer.json -O $@
-
-$(DATA_DIR)/big.txt :
-	$(dir_guard)
-	wget https://norvig.com/big.txt -O $@
-
-$(DATA_DIR)/small.txt : $(DATA_DIR)/big.txt
-	head -100 $(DATA_DIR)/big.txt > $@
-
-$(DATA_DIR)/roberta.json :
-	$(dir_guard)
-	wget https://huggingface.co/Narsil/small/raw/main/roberta.json -O $@
-
-$(DATA_DIR)/tokenizer-wiki.json :
-	$(dir_guard)
-	wget https://s3.amazonaws.com/models.huggingface.co/bert/anthony/doc-quicktour/tokenizer.json -O $@
-
-$(DATA_DIR)/bert-wiki.json :
-	$(dir_guard)
-	wget https://s3.amazonaws.com/models.huggingface.co/bert/anthony/doc-pipeline/tokenizer.json -O $@
-
-$(DATA_DIR)/llama-3-tokenizer.json :
-	$(dir_guard)
-	wget https://huggingface.co/hf-internal-testing/llama3-tokenizer/resolve/main/tokenizer.json -O $@
+	$(HF) download $(HF_TEST_REPO) $* --repo-type dataset --local-dir $(DATA_DIR)
